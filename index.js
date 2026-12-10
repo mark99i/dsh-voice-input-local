@@ -169,9 +169,72 @@ export function parseControlMessage(text) {
 export function readyUrlOf(url) {
   const streaming = new URL(url)
   streaming.protocol = streaming.protocol === 'wss:' ? 'https:' : 'http:'
+  // A recognizer behind a reverse proxy keeps the deployment prefix: `/stt/v1/ws`
+  // serves its readiness endpoint at `/stt/ready`, not at the origin root. The
+  // prefix is everything before the stream path (`/v1/ws`, `/v2/ws`, `/ws`), or
+  // the stream's own directory when the path has no such tail.
+  const path = streaming.pathname.replace(/\/+$/u, '')
+  const streamTail = /\/(?:v\d+\/)?ws$/u.exec(path)
+  const prefix = streamTail === null
+    ? path.slice(0, Math.max(0, path.lastIndexOf('/')))
+    : path.slice(0, streamTail.index)
+  streaming.pathname = `${prefix}/ready`
+  streaming.search = ''
+  streaming.hash = ''
+  return streaming.href
+}
+
+/**
+ * The origin-root readiness URL of the same server, used as the fallback for a
+ * deployment that mounts the stream under a prefix while keeping `/ready` at
+ * the root.
+ * @param {string} url - the configured streaming URL.
+ * @returns {string} `<origin>/ready`.
+ */
+export function rootReadyUrlOf(url) {
+  const streaming = new URL(url)
+  streaming.protocol = streaming.protocol === 'wss:' ? 'https:' : 'http:'
   streaming.pathname = '/ready'
   streaming.search = ''
+  streaming.hash = ''
   return streaming.href
+}
+
+/**
+ * Fetch a readiness endpoint, preferring the prefixed one and falling back to
+ * the origin root when the prefix has no such route.
+ * @param {string} url - the configured streaming URL.
+ * @param {number} timeoutMs - budget for each attempt.
+ * @returns {Promise<{ response?: Response, failure?: { code: string, message: string } }>} the answer.
+ */
+async function fetchReadiness(url, timeoutMs) {
+  const primary = readyUrlOf(url)
+  const fallback = rootReadyUrlOf(url)
+  const candidates = primary === fallback ? [primary] : [primary, fallback]
+  let lastFailure
+  for (const candidate of candidates) {
+    let response
+    try {
+      response = await fetch(candidate, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
+    } catch (error) {
+      const name = error instanceof Error ? error.name : ''
+      if (name === 'TimeoutError' || name === 'AbortError') {
+        lastFailure = { code: 'timeout', message: `no answer from ${candidate} within ${timeoutMs} ms` }
+      } else {
+        const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : ''
+        lastFailure = { code: 'unreachable', message: `${candidate} is unreachable${cause === '' ? '' : `: ${cause}`}` }
+      }
+      continue
+    }
+    // Only a missing route means the other layout may be right: any other
+    // status is the server's real answer.
+    if (response.status === 404 || response.status === 405) {
+      lastFailure = { code: 'http', message: `the server answered HTTP ${response.status} on ${candidate}` }
+      continue
+    }
+    return { response }
+  }
+  return { failure: lastFailure }
 }
 
 /**
@@ -185,26 +248,16 @@ export function readyUrlOf(url) {
  */
 export async function probeUpstream(options, limits = {}) {
   const timeoutMs = limits.timeoutMs ?? PROBE_TIMEOUT_MS
-  let readyUrl
   let streamUrl
   try {
-    readyUrl = readyUrlOf(options.url)
     streamUrl = buildUpstreamUrl(options).href
   } catch (error) {
     return { ok: false, code: 'bad-config', message: `this is not a usable URL: ${String(error instanceof Error ? error.message : error)}` }
   }
 
-  let response
-  try {
-    response = await fetch(readyUrl, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
-  } catch (error) {
-    const name = error instanceof Error ? error.name : ''
-    if (name === 'TimeoutError' || name === 'AbortError') {
-      return { ok: false, code: 'timeout', message: `no answer from ${readyUrl} within ${timeoutMs} ms` }
-    }
-    const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : ''
-    return { ok: false, code: 'unreachable', message: `${readyUrl} is unreachable${cause === '' ? '' : `: ${cause}`}` }
-  }
+  const readiness = await fetchReadiness(options.url, timeoutMs)
+  if (readiness.failure !== undefined) return { ok: false, ...readiness.failure }
+  const response = readiness.response
   if (response.status === 503) {
     return { ok: false, code: 'not-ready', message: 'the server answered 503: the model is still loading' }
   }
@@ -212,7 +265,7 @@ export async function probeUpstream(options, limits = {}) {
     return { ok: false, code: 'auth', message: `the server refused the credentials (HTTP ${response.status})` }
   }
   if (!response.ok) {
-    return { ok: false, code: 'http', message: `the server answered HTTP ${response.status} on /ready` }
+    return { ok: false, code: 'http', message: `the server answered HTTP ${response.status} on its readiness endpoint` }
   }
 
   return await new Promise(resolve => {

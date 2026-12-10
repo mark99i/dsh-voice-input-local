@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
-import { buildUpstreamUrl, Config, liveOptions, liveValue, parseControlMessage, probeUpstream, readyUrlOf, relaySession, resolveToken, TOKEN_REF } from '../index.js'
+import { buildUpstreamUrl, Config, liveOptions, liveValue, parseControlMessage, probeUpstream, readyUrlOf, relaySession, resolveToken, rootReadyUrlOf, TOKEN_REF } from '../index.js'
 
 /** Resolve once one WebSocket reaches the OPEN state. */
 function opened(socket) {
@@ -176,12 +176,84 @@ test('resolveToken prefers an explicit draft, then the credential store', async 
   assert.equal(await resolveToken(failing), '', 'a failing store degrades to no token instead of failing the recording')
 })
 
-test('readyUrlOf points at /ready on the same origin as the stream', () => {
-  assert.equal(
-    readyUrlOf('ws://example.com/v1/ws?x=1'),
-    'http://example.com/ready',
-  )
+test('readyUrlOf keeps the deployment prefix of the stream path', () => {
+  assert.equal(readyUrlOf('ws://example.com/v1/ws?x=1'), 'http://example.com/ready')
   assert.equal(readyUrlOf('wss://stt.example/v1/ws'), 'https://stt.example/ready')
+  assert.equal(readyUrlOf('ws://192.168.10.5:8000/stt/v1/ws'), 'http://192.168.10.5:8000/stt/ready')
+  assert.equal(readyUrlOf('wss://gw.example.org/voice/stt/v1/ws'), 'https://gw.example.org/voice/stt/ready')
+  assert.equal(readyUrlOf('ws://h/stt/ws'), 'http://h/stt/ready')
+  assert.equal(readyUrlOf('ws://h/stt/v2/ws'), 'http://h/stt/ready')
+  assert.equal(readyUrlOf('ws://h/stt/stream'), 'http://h/stt/ready')
+  assert.equal(readyUrlOf('ws://h/'), 'http://h/ready')
+  assert.equal(rootReadyUrlOf('ws://h/stt/v1/ws'), 'http://h/ready')
+})
+
+test('the probe accepts a recognizer mounted under a path prefix', async () => {
+  const acceptor = new WebSocketServer({ noServer: true })
+  const prefix = '/stt'
+  const server = createServer((req, res) => {
+    if (req.url === `${prefix}/ready`) {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"reason":"ok"}')
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url ?? '/', 'http://fake.invalid')
+    if (url.pathname !== `${prefix}/v1/ws`) {
+      socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
+      return
+    }
+    acceptor.handleUpgrade(req, socket, head, peer => { peer.on('error', () => {}) })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  try {
+    const verdict = await probeUpstream({
+      url: `ws://127.0.0.1:${port}${prefix}/v1/ws`,
+      token: '',
+      futureContextMs: 320,
+      sampleRate: 16000,
+      channels: 1,
+    }, { timeoutMs: 2000 })
+    assert.equal(verdict.ok, true, JSON.stringify(verdict))
+  } finally {
+    acceptor.close()
+    server.closeAllConnections?.()
+    await new Promise(resolve => server.close(resolve))
+  }
+})
+
+test('the probe falls back to the origin root when the prefix has no /ready', async () => {
+  const acceptor = new WebSocketServer({ noServer: true })
+  const server = createServer((req, res) => {
+    if (req.url === '/ready') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"reason":"ok"}')
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.on('upgrade', (req, socket, head) => {
+    acceptor.handleUpgrade(req, socket, head, peer => { peer.on('error', () => {}) })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  try {
+    const verdict = await probeUpstream({
+      url: `ws://127.0.0.1:${port}/stt/v1/ws`,
+      token: '',
+      futureContextMs: 320,
+      sampleRate: 16000,
+      channels: 1,
+    }, { timeoutMs: 2000 })
+    assert.equal(verdict.ok, true, JSON.stringify(verdict))
+  } finally {
+    acceptor.close()
+    server.closeAllConnections?.()
+    await new Promise(resolve => server.close(resolve))
+  }
 })
 
 test('the connection probe reports a healthy recognizer', async () => {

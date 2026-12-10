@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.2.1
+
+- Saving the token works again: the credential Remote needs the `remote`
+  service injected alongside `remote.credentials` (`cannot get property "remote"
+  without inject`).
+- The connection check understands a recognizer behind a reverse-proxy path
+  prefix: the readiness probe is derived from the configured stream path
+  (`/stt/v1/ws` probes `/stt/ready`, `/stt/ws` and `/stt/stream` probe
+  `/stt/ready` too), with the origin root `/ready` as a fallback, while the
+  WebSocket handshake still uses the configured URL as-is.
+
 ## 1.2.0
 
 - The recognizer token moved out of the plugin configuration into the **DSH

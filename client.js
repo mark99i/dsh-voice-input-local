@@ -1060,7 +1060,7 @@ registerProcessor('voice-input-local-pcm', VoiceInputLocalPcm)
         // the generated credentials Remote namespace (the settings module loads
         // it lazily, so the face is bound later and read through a thunk).
         let credentialFace = null
-        ctx.inject(['remote.credentials'], (scope) => {
+        ctx.inject(['remote', 'remote.credentials'], (scope) => {
           credentialFace = {
             async describe() {
               const result = await scope.remote.credentials.describe([TOKEN_REF])

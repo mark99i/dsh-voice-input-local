@@ -173,6 +173,8 @@ test('the same page is a Settings section with a plugin-owned form', async () =>
   const form = injected.resolveForm()
   assert.ok(form, 'the section resolves its own config form lazily')
   assert.equal(typeof form.getSnapshot, 'function')
+  assert.deepEqual(injections, [['remote', 'remote.credentials']],
+    'the credentials Remote needs `remote` injected as well as its namespace')
 })
 
 test('the dictionaries carry the UI strings both languages need', async () => {

@@ -113,8 +113,11 @@ token applies to the next recording without a manual toggle.
 The button probes exactly what the page is about to save, so a typo in the URL
 or a stale token is reported before the first recording:
 
-1. `GET <http(s)>://<host>/ready` — reachability and model readiness (503 means
-   the model is still loading).
+1. A readiness `GET` on the same server — reachability and model readiness (503
+   means the model is still loading). The path is derived from the configured
+   stream URL so a reverse-proxy prefix works: `…/stt/v1/ws` probes
+   `…/stt/ready`, `…/stt/ws` and `…/stt/stream` probe `…/stt/ready`, and the
+   origin root `/ready` is tried as a fallback.
 2. A real `WebSocket` handshake against `/v1/ws` with the drafted token, then
    an immediate close. The GigaAM server accepts and then reports an occupied
    slot, so an accepted stream that stays silent counts as healthy; a refused
@@ -149,7 +152,12 @@ Observed live on the running Host:
 - `POST /voice-input-local/check` answered `{"ok":true,"latencyMs":352}` against
   the real recognizer, `{"code":"unreachable"}` for a bad port,
   `{"code":"bad-config"}` for a malformed URL, `{"code":"timeout"}` for a
-  filtered port, and 405 for a GET.
+  filtered port, and 405 for a GET;
+- a recognizer mounted under a path prefix was probed end to end through the
+  running Host: `ws://127.0.0.1:<port>/stt/v1/ws` with no token answered
+  `{"code":"auth"}` (the fake server refused the handshake with 403) and the
+  same URL with the right draft token answered
+  `{"ok":true,"latencyMs":352}`.
 
 Live behavior to check by hand (needs a real microphone): the button states,
 the live partial feed, and the final transcript.
