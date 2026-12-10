@@ -1,0 +1,14 @@
+# dsh-voice-input-local bundle: streaming voice input through a local
+# GigaAM-v4 speech-to-text server.
+#
+# One Host row (the /voice-input-local/ws WebSocket proxy and its Config) and
+# one Client row (the microphone button in the composer tool row, right before
+# the submit action). Both resolve from this package: `.` for the Host and
+# `./client` for the web platform, per the `dsh` manifest section.
+- insert:
+    - id: voice-input-local
+      name: 'dsh-voice-input-local'
+      config:
+        url: 'ws://example.com/v1/ws'
+        # token: set when the server runs with API_TOKEN
+        # futureContextMs: 320   # 160 / 320 / 640 — accuracy vs latency

@@ -1,0 +1,39 @@
+# Changelog
+
+## 1.2.0
+
+- The recognizer token moved out of the plugin configuration into the **DSH
+  credential store** (`VOICE_INPUT_LOCAL_TOKEN`), with the environment variable
+  of the same name as the ambient fallback. The settings page edits it as a
+  write-only field and shows only presence, source, and a masked preview; the
+  token is resolved per connection, so a rotation needs no restart. The profile
+  patch no longer carries the secret.
+- The **Check connection** probe uses a typed draft token when there is one and
+  the stored credential otherwise, so it tests exactly what the next recording
+  would use.
+
+## 1.1.0
+
+- Settings page in two places: the plugin row in **Plugins** (`plugins.row.config`)
+  and a **Settings → Voice input (local)** section (`settings.section`), both
+  editing the same volatile `url` / `token` fields through the Host settings
+  service (revision-fenced writes, `unset` for an emptied field).
+- **Check connection** button: the page asks the Host to probe the drafted
+  values — the recognizer's `/ready` endpoint, then a real WebSocket handshake
+  with the token — and reports connected (with latency), refused token, model
+  still loading, busy stream slot, unreachable, or timeout.
+- Default recognizer URL is now `ws://example.com/v1/ws`; the address and the
+  token stay on the Host and are never sent to the browser.
+- Recognition ends cleanly: a `final` transcript followed by the recognizer
+  closing its leg is no longer reported as an error, on either half.
+- Packaging: `ws` 8.23.1 and `@deepseek-ai/schemastery` 3.19.0 are declared as
+  exact dependencies (clean-room install verified), and `meta.detail` points at
+  `docs/DETAIL.md`.
+
+## 1.0.0
+
+- Microphone button in the composer (`conversation.input.activity`): captures
+  PCM16 16 kHz mono through an AudioWorklet and streams it to the Host proxy at
+  `/voice-input-local/ws`, which relays it to a local GigaAM-v4 server.
+- Partial transcripts update the draft live; the final transcript replaces the
+  dictated run; Escape or hiding the page discards the recording.

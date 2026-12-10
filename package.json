@@ -1,0 +1,57 @@
+{
+  "name": "dsh-voice-input-local",
+  "version": "1.2.0",
+  "type": "module",
+  "description": "Stream microphone speech from the DSH composer through the Host to a local GigaAM-v4 speech-to-text server and insert the live transcript into the input field",
+  "license": "MIT",
+  "author": "mark99i",
+  "keywords": [
+    "dsh",
+    "deepseek-harness",
+    "plugin",
+    "voice",
+    "speech-to-text",
+    "stt",
+    "gigaam",
+    "microphone",
+    "streaming"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "docs",
+    "README.md",
+    "README.ru.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-conversation"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "3.19.0",
+    "ws": "8.23.1"
+  },
+  "scripts": {
+    "test": "node --test test/"
+  }
+}
