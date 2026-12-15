@@ -50,9 +50,15 @@ test('every bare Host import is a declared dependency', () => {
   assert.deepEqual(missing, [], 'declare these in package.json dependencies')
 })
 
-test('declared dependencies are pinned to exact versions', () => {
+test('declared dependencies are ranges, not exact pins', () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
   for (const [name, version] of Object.entries(manifest.dependencies ?? {})) {
-    assert.match(version, /^\d+\.\d+\.\d+$/u, `${name} must be pinned exactly, got ${version}`)
+    assert.ok(typeof version === 'string' && version.trim() !== '', `${name} must declare a range`)
+    assert.doesNotMatch(version, /^\d+\.\d+\.\d+$/u, `${name} must not be pinned to one exact version, got ${version}`)
   }
+})
+
+test('the plugin declares no DSH version requirement', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  assert.equal(manifest.engines?.dsh, '*')
 })

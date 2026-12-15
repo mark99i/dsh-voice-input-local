@@ -94,6 +94,20 @@ Host-side:
 Saving the page commits the value live (the volatile path), so a new URL or
 token applies to the next recording without a manual toggle.
 
+## Compatibility
+
+The plugin declares no DSH version requirement (`engines.dsh: *`) and was
+tested with **DSH 0.2.2-rc.5** and **DSH 0.3.0-rc.2**. The Host half detects
+which route-admission API the running release provides: 0.2.x has no
+web-server authentication for custom routes and the plugin gates them itself
+(`connection.admitConnection` for the upgrade, `requestRejection` for the
+check route); 0.3.0 authenticates every route in the web server first
+(`auth: 'required'`, passing the owner Peer) and the plugin checks that Peer is
+the owner before touching the recognizer. The Client half uses the same slots,
+settings and credentials APIs on both releases. The two third-party libraries
+the Host half imports are declared as ranges (`ws ^8.23.2`,
+`@deepseek-ai/schemastery ^3.20.0`).
+
 ## Requirements and limits
 
 - **Browser microphone access requires a secure context**: open the GUI over
@@ -117,7 +131,9 @@ or a stale token is reported before the first recording:
    means the model is still loading). The path is derived from the configured
    stream URL so a reverse-proxy prefix works: `…/stt/v1/ws` probes
    `…/stt/ready`, `…/stt/ws` and `…/stt/stream` probe `…/stt/ready`, and the
-   origin root `/ready` is tried as a fallback.
+   origin root `/ready` is tried as a fallback. When a token is known it is sent
+   as `Authorization: Bearer <token>`, because a GigaAM server with `API_TOKEN`
+   guards `/ready` as well as the stream; an open server ignores the header.
 2. A real `WebSocket` handshake against `/v1/ws` with the drafted token, then
    an immediate close. The GigaAM server accepts and then reports an occupied
    slot, so an accepted stream that stays silent counts as healthy; a refused
@@ -125,7 +141,7 @@ or a stale token is reported before the first recording:
 
 ## Verified
 
-Unit tests (`node --test test/`, 29 tests): the upstream URL builder,
+Unit tests (`node --test test/`, 35 tests): the upstream URL builder,
 control-frame parsing, the relay over real `ws` sockets — binary audio uplink,
 messages queued before the upstream opens, recognition downlink, `flush`
 pass-through, teardown on browser disconnect, the frame-size guard, the duration
@@ -135,13 +151,32 @@ refused token, model loading, busy slot, unreachable), the volatile Config
 unwrapping, the token resolution chain (explicit draft, credential store, no
 service, failing store), both settings surfaces (row page `{state, mutate}` and
 Settings section with a plugin-owned form), the write-only token field (status,
-save into the credential store, remove), the check button payload, and packaging
-guards (every bare Host import declared and pinned exactly).
+save into the credential store, remove), the check button payload, the two route
+admission branches (DSH 0.2.x manual gate and DSH 0.3.0 web-server admission with
+the owner-Peer check), a guarded readiness endpoint, and packaging guards (every
+bare Host import declared, dependencies declared as ranges, no DSH engine
+requirement).
 
-Observed live on the running Host:
+Observed live on DSH 0.3.0-rc.2 (a test profile running `dsh web`, driven by
+headless Chromium with a fake microphone and a fake HTTP+WS recognizer):
+
+- the composer renders the 34 px circular microphone between the model selector
+  and Send, and clicking it records (`data-state="recording"`), stops and puts
+  the final transcript (`Привет, мир`) into the draft;
+- Settings lists the **Voice input (local)** section and the Plugins page opens
+  the row's configuration page; both render the same form, save the URL as
+  volatile config, keep the token write-only in the credential store (present in
+  `.credentials.yaml`, absent from the profile patch), and report the check
+  verdict (refused token without one, `Connected` with it);
+- an unauthenticated request to `/voice-input-local/check` or upgrade to
+  `/voice-input-local/ws` is rejected by the web server (401); a
+  non-owner Peer is refused with 403 by the plugin's own check;
+- no page or console errors.
+
+Observed live on the previously running DSH 0.2.2-rc.5 Host:
 
 - the plugin row activates, its Config schema loads, and the
-  `conversation.input.right` seat reports this bundle's occupant as active;
+  `conversation.input.activity` seat reports this bundle's occupant as active;
 - an unauthenticated or wrongly credentialed WebSocket upgrade to
   `/voice-input-local/ws` is dropped (the same silent rejection the shipped
   `/api/remote.mux` route gives);
@@ -150,7 +185,8 @@ Observed live on the running Host:
   PCM16 silence plus `flush` returns `{"type":"final","text":""}` and both
   legs close cleanly;
 - `POST /voice-input-local/check` answered `{"ok":true,"latencyMs":352}` against
-  the real recognizer, `{"code":"unreachable"}` for a bad port,
+  the real recognizer (with its stored token, whose `/ready` now requires
+  `Authorization: Bearer`), `{"code":"unreachable"}` for a bad port,
   `{"code":"bad-config"}` for a malformed URL, `{"code":"timeout"}` for a
   filtered port, and 405 for a GET;
 - a recognizer mounted under a path prefix was probed end to end through the
@@ -175,4 +211,4 @@ Install with **Plugins → Add plugin** (this directory) or point
 | `locale/*.json` | Plugin-manager display metadata (en, ru). |
 | `icon.svg` | Plugin icon. |
 | `test/` | Behavioural tests for both halves. |
-| `package.json` `dependencies` | Exact pins for the two libraries the Host half imports (`ws` 8.23.1, `@deepseek-ai/schemastery` 3.19.0), so a clean install resolves them. Verified by a clean-room check: the package copied without `node_modules`, `pnpm install --prod`, then importing `index.js`. `test/packaging.test.mjs` fails if a bare Host import is undeclared or a version is not pinned exactly. `node_modules/` symlinks in this checkout are only a local development shortcut. |
+| `package.json` `dependencies` | Ranges for the two libraries the Host half imports (`ws ^8.23.2`, `@deepseek-ai/schemastery ^3.20.0`), so a clean install resolves them. `test/packaging.test.mjs` fails if a bare Host import is undeclared or a dependency is pinned to one exact version. `node_modules/` and the local lockfile are ignored by git (`.gitignore`). |

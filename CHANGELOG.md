@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.3.0
+
+- Tested with **DSH 0.2.2-rc.5** and **DSH 0.3.0-rc.2**; the plugin declares no
+  DSH version requirement (`engines.dsh: *`). DSH 0.3.0 authenticates routes in
+  the web server (`auth: 'required'`) and dropped the connection's manual
+  `admitConnection`/`requestRejection` API: the Host half detects which release
+  it runs on, relies on the web server's admission and checks the owner Peer on
+  0.3.0, and keeps its own gate on 0.2.x. Both routes now declare
+  `auth: 'required'`.
+- Dependencies are ranges, not exact pins: `ws ^8.23.2` and
+  `@deepseek-ai/schemastery ^3.20.0`.
+- The connection check sends the stored token to the readiness endpoint as
+  `Authorization: Bearer`: a GigaAM server with `API_TOKEN` now guards `/ready`
+  too, so a valid token used to be reported as refused before the stream
+  handshake. Open servers ignore the header.
+
 ## 1.2.1
 
 - Saving the token works again: the credential Remote needs the `remote`

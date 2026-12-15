@@ -1,6 +1,6 @@
 {
   "name": "dsh-voice-input-local",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "type": "module",
   "description": "Stream microphone speech from the DSH composer through the Host to a local GigaAM-v4 speech-to-text server and insert the live transcript into the input field",
   "license": "MIT",
@@ -35,6 +35,9 @@
     "LICENSE",
     "CHANGELOG.md"
   ],
+  "engines": {
+    "dsh": "*"
+  },
   "dsh": {
     "bundle": {
       "patch": "./cordis.patch.yml"
@@ -48,8 +51,8 @@
     }
   },
   "dependencies": {
-    "@deepseek-ai/schemastery": "3.19.0",
-    "ws": "8.23.1"
+    "@deepseek-ai/schemastery": "^3.20.0",
+    "ws": "^8.23.2"
   },
   "scripts": {
     "test": "node --test test/"

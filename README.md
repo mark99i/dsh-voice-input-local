@@ -16,6 +16,8 @@ stays unreachable from the page.
 
 ## Use
 
+Tested with DSH 0.2.2-rc.5 and 0.3.0-rc.2 (see [docs/DETAIL.md](docs/DETAIL.md#compatibility)).
+
 1. Install the bundle (Plugins → Add plugin → this directory).
 2. Open the plugin's page in **Plugins** and set **Recognizer URL** to your
    GigaAM-v4 `/v1/ws` endpoint. If the server runs with `API_TOKEN`, paste it

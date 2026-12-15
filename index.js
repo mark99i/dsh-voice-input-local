@@ -202,20 +202,24 @@ export function rootReadyUrlOf(url) {
 
 /**
  * Fetch a readiness endpoint, preferring the prefixed one and falling back to
- * the origin root when the prefix has no such route.
+ * the origin root when the prefix has no such route. The recognizer may guard
+ * its readiness probe with the same token as the stream, so a known token is
+ * sent as a Bearer header (an open server simply ignores it).
  * @param {string} url - the configured streaming URL.
  * @param {number} timeoutMs - budget for each attempt.
+ * @param {string} token - the recognizer token, or ''.
  * @returns {Promise<{ response?: Response, failure?: { code: string, message: string } }>} the answer.
  */
-async function fetchReadiness(url, timeoutMs) {
+async function fetchReadiness(url, timeoutMs, token) {
   const primary = readyUrlOf(url)
   const fallback = rootReadyUrlOf(url)
   const candidates = primary === fallback ? [primary] : [primary, fallback]
+  const headers = typeof token === 'string' && token !== '' ? { authorization: `Bearer ${token}` } : undefined
   let lastFailure
   for (const candidate of candidates) {
     let response
     try {
-      response = await fetch(candidate, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error' })
+      response = await fetch(candidate, { signal: AbortSignal.timeout(timeoutMs), redirect: 'error', ...headers === undefined ? {} : { headers } })
     } catch (error) {
       const name = error instanceof Error ? error.name : ''
       if (name === 'TimeoutError' || name === 'AbortError') {
@@ -255,7 +259,7 @@ export async function probeUpstream(options, limits = {}) {
     return { ok: false, code: 'bad-config', message: `this is not a usable URL: ${String(error instanceof Error ? error.message : error)}` }
   }
 
-  const readiness = await fetchReadiness(options.url, timeoutMs)
+  const readiness = await fetchReadiness(options.url, timeoutMs, options.token)
   if (readiness.failure !== undefined) return { ok: false, ...readiness.failure }
   const response = readiness.response
   if (response.status === 503) {
@@ -506,29 +510,45 @@ export function apply(ctx, config) {
   const acceptor = new WebSocketServer({ noServer: true, maxPayload: config.maxFrameBytes })
   const limits = { maxFrameBytes: config.maxFrameBytes, maxDurationMs: config.maxDurationMs }
   const sessions = new Set()
+  // DSH 0.3.0 moved route authentication into the web server (`auth: 'required'`
+  // by default) and dropped the connection's manual `admitConnection` /
+  // `requestRejection` admission API. Older releases (0.2.x) authenticate no
+  // route by themselves, so this plugin keeps its own gate for them. Both the
+  // recognizer and its proxy have no authentication of their own: this is the
+  // only door to them.
+  const legacyUpgradeAdmission = typeof ctx.connection?.admitConnection === 'function'
+  const legacyHttpAdmission = typeof ctx.connection?.requestRejection === 'function'
+  /** Whether a request's admitted Peer belongs to the owner, matching the shipped route checks. */
+  const isOwnerPeer = peer => peer?.principal?.kind === 'owner'
 
   const route = {
     path: UPGRADE_PATH,
-    handler: async (req, socket, head) => {
-      // The same admission the /api channel uses: browser credential plus
-      // Host/Origin checks. The recognizer has no authentication of its own,
-      // so this is the only door to it.
-      const admission = ctx.connection.admitConnection(req)
-      if ('rejection' in admission) {
-        const status = STATUS_TEXT[admission.rejection] ?? 'Forbidden'
-        socket.end(`HTTP/1.1 ${admission.rejection} ${status}\r\nConnection: close\r\n\r\n`)
-        return
-      }
+    auth: 'required',
+    handler: async (req, socket, head, peer) => {
       let released = false
       const release = () => {
         if (released) return
         released = true
-        admission.release().catch(error => {
+        admission?.release().catch(error => {
           ctx.logger.warn(`voice-input-local: peer release failed: ${String(error)}`)
         })
       }
-      socket.on('error', release)
-      socket.once('close', release)
+      let admission
+      if (legacyUpgradeAdmission) {
+        admission = ctx.connection.admitConnection(req)
+        if ('rejection' in admission) {
+          const status = STATUS_TEXT[admission.rejection] ?? 'Forbidden'
+          socket.end(`HTTP/1.1 ${admission.rejection} ${status}\r\nConnection: close\r\n\r\n`)
+          return
+        }
+        socket.on('error', release)
+        socket.once('close', release)
+      } else if (!isOwnerPeer(peer)) {
+        // The web server already admitted the upgrade under its `required`
+        // policy; an absent or non-owner Peer still gets no access.
+        socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n')
+        return
+      }
       // Resolved per recording: a token rotated in the credential store reaches
       // the next session without a restart.
       let token
@@ -582,12 +602,19 @@ export function apply(ctx, config) {
   // body may override the saved values with the page's unsaved draft.
   const checkRoute = {
     kind: 'exact',
+    auth: 'required',
     path: CHECK_PATH,
-    handler: async (req, res) => {
-      const rejection = ctx.connection.requestRejection(req)
-      if (rejection !== undefined) {
-        res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
-        res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
+    handler: async (req, res, peer) => {
+      if (legacyHttpAdmission) {
+        const rejection = ctx.connection.requestRejection(req)
+        if (rejection !== undefined) {
+          res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
+          res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
+          return
+        }
+      } else if (!isOwnerPeer(peer)) {
+        res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' })
+        res.end('forbidden')
         return
       }
       if (req.method !== 'POST') {

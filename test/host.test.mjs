@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createServer } from 'node:http'
-import { buildUpstreamUrl, Config, liveOptions, liveValue, parseControlMessage, probeUpstream, readyUrlOf, relaySession, resolveToken, rootReadyUrlOf, TOKEN_REF } from '../index.js'
+import { apply, buildUpstreamUrl, Config, CHECK_PATH, liveOptions, liveValue, parseControlMessage, probeUpstream, readyUrlOf, relaySession, resolveToken, rootReadyUrlOf, TOKEN_REF, UPGRADE_PATH } from '../index.js'
 
 /** Resolve once one WebSocket reaches the OPEN state. */
 function opened(socket) {
@@ -186,6 +186,39 @@ test('readyUrlOf keeps the deployment prefix of the stream path', () => {
   assert.equal(readyUrlOf('ws://h/stt/stream'), 'http://h/stt/ready')
   assert.equal(readyUrlOf('ws://h/'), 'http://h/ready')
   assert.equal(rootReadyUrlOf('ws://h/stt/v1/ws'), 'http://h/ready')
+})
+
+test('the probe sends the token to a guarded readiness endpoint', async () => {
+  const acceptor = new WebSocketServer({ noServer: true })
+  const server = createServer((req, res) => {
+    if (req.url === '/ready') {
+      if (req.headers.authorization !== 'Bearer secret') {
+        res.writeHead(403, { 'content-type': 'application/json' })
+        res.end('{"reason":"forbidden","auth":false,"auth_enabled":true}')
+        return
+      }
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end('{"reason":"ok"}')
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.on('upgrade', (req, socket, head) => {
+    acceptor.handleUpgrade(req, socket, head, peer => { peer.on('error', () => {}) })
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  const port = server.address().port
+  try {
+    const good = await probeUpstream(probeOptions(port, 'secret'), { timeoutMs: 2000 })
+    assert.equal(good.ok, true, JSON.stringify(good))
+    const bad = await probeUpstream(probeOptions(port, 'wrong'), { timeoutMs: 2000 })
+    assert.equal(bad.ok, false)
+    assert.equal(bad.code, 'auth')
+  } finally {
+    acceptor.close()
+    server.closeAllConnections?.()
+    await new Promise(resolve => server.close(resolve))
+  }
 })
 
 test('the probe accepts a recognizer mounted under a path prefix', async () => {
@@ -522,4 +555,70 @@ test('a final transcript followed by the recognizer close ends the session witho
   await closed(client)
   await new Promise(resolve => browserServer.close(resolve))
   await new Promise(resolve => gigaam.server.close(resolve))
+})
+
+/** Fake response object capturing status and body for route tests. */
+function fakeResponse() {
+  const record = { status: undefined, headers: undefined, body: undefined }
+  return {
+    record,
+    writeHead(status, headers) { record.status = status; record.headers = headers; return this },
+    end(body) { record.body = body; return this },
+  }
+}
+
+/** Fake plugin context exposing the route registry and a connection stub. */
+function fakeCtx(connection) {
+  const routes = []
+  const upgrades = []
+  const ctx = {
+    connection,
+    webServer: {
+      register: route => { routes.push(route); return () => {} },
+      registerUpgrade: route => { upgrades.push(route); return () => {} },
+    },
+    effect: fn => { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
+    logger: { info: () => {}, warn: () => {}, debug: () => {} },
+    get: () => undefined,
+  }
+  return { ctx, routes, upgrades }
+}
+
+test('routes rely on the web server admission on DSH 0.3.0 and keep the owner check', async () => {
+  // 0.3.0: connection has neither admitConnection nor requestRejection.
+  const { ctx, routes, upgrades } = fakeCtx({ admit: () => ({ peer: {} }), browserPeer: {} })
+  apply(ctx, Config['~standard'].validate({}).value)
+  const upgrade = upgrades.find(route => route.path === UPGRADE_PATH)
+  const check = routes.find(route => route.path === CHECK_PATH)
+  assert.equal(upgrade.auth, 'required')
+  assert.equal(check.auth, 'required')
+
+  const ended = []
+  const socket = { ended: false, on: () => {}, once: () => {}, end: data => { ended.push(data) }, destroy: () => {} }
+  await upgrade.handler({ method: 'GET', headers: {}, url: UPGRADE_PATH }, socket, Buffer.alloc(0), { principal: { kind: 'anonymous' } })
+  assert.match(ended[0], /^HTTP\/1\.1 403 Forbidden/u, 'a non-owner Peer is refused without touching the recognizer')
+
+  const response = fakeResponse()
+  await check.handler({ method: 'POST', headers: {}, on: () => {} }, response, { principal: { kind: 'anonymous' } })
+  assert.equal(response.record.status, 403, 'the check route also refuses a non-owner Peer')
+})
+
+test('routes keep the manual admission gate on DSH 0.2.x', async () => {
+  const { ctx, routes, upgrades } = fakeCtx({
+    admitConnection: () => ({ rejection: 401 }),
+    requestRejection: () => 401,
+  })
+  apply(ctx, Config['~standard'].validate({}).value)
+  const upgrade = upgrades.find(route => route.path === UPGRADE_PATH)
+  const check = routes.find(route => route.path === CHECK_PATH)
+
+  const ended = []
+  const socket = { on: () => {}, once: () => {}, end: data => { ended.push(data) }, destroy: () => {} }
+  await upgrade.handler({ method: 'GET', headers: {}, url: UPGRADE_PATH }, socket, Buffer.alloc(0))
+  assert.match(ended[0], /^HTTP\/1\.1 401 Unauthorized/u)
+
+  const response = fakeResponse()
+  await check.handler({ method: 'POST', headers: {}, on: () => {} }, response)
+  assert.equal(response.record.status, 401)
+  assert.equal(response.record.body, 'unauthorized')
 })
