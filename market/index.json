@@ -17,8 +17,8 @@
     {
       "name": "dsh-voice-input-local",
       "title": {
-        "en": "Voice input (local)",
-        "ru": "Голосовой ввод (локальный)"
+        "en": "Voice input",
+        "ru": "Голосовой ввод"
       },
       "description": {
         "en": "Adds a microphone button between the composer's model selector and its submit action that streams speech to a local GigaAM-v4 speech-to-text server and inserts the transcript into the input field. Audio and transcripts travel only through the harness: the browser opens a WebSocket on this GUI's own origin, and the Host half relays it to the configured recognizer URL with its token, so the unauthenticated recognition server stays unreachable from the page. Partial results appear in the draft live while you speak; clicking the button again finishes the recording and the final transcript replaces the dictated run; Escape or hiding the page discards it. Limits: the browser needs microphone permission (localhost or HTTPS), the draft is replaced while transcribing so do not type during dictation, and the recognizer serves one stream at a time. Tested with DSH 0.2.2-rc.5 and 0.3.0-rc.2.",
@@ -46,6 +46,18 @@
         "sortKeys": {}
       },
       "versions": [
+        {
+          "version": "1.3.1",
+          "publishTimestamp": 1797429650,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/mark99i/dsh-voice-input-local",
+            "commit": "c5d69ee08c84c4faa3a634f7987b7616d7ce9f0f"
+          },
+          "engines": {
+            "dsh": "*"
+          }
+        },
         {
           "version": "1.3.0",
           "publishTimestamp": 1797299932,
