@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Voice input (local)",
+    "title": "Voice input",
     "description": "Adds a microphone button between the composer's model selector and its submit action that streams speech to a local GigaAM-v4 speech-to-text server and inserts the transcript into the input field. Audio and transcripts travel only through the harness: the browser opens a WebSocket on this GUI's own origin, and the Host half relays it to the configured recognizer URL with its token, so the unauthenticated recognition server stays unreachable from the page. Partial results appear in the draft live while you speak; clicking the button again finishes the recording and the final transcript replaces the dictated run; Escape or hiding the page discards it. Limits: the browser needs microphone permission (localhost or HTTPS), the draft is replaced while transcribing so do not type during dictation, and the recognizer serves one stream at a time.",
     "detail": "docs/DETAIL.md"
   }

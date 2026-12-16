@@ -95,7 +95,7 @@ window.__ModuleLoader__.load({
         checkBusy: 'The server is reachable, but it is already serving another stream.',
         checkUnreachable: 'The server is unreachable: check the URL and that the service is running.',
         checkFailed: 'The check failed: {message}',
-        sectionLabel: 'Voice input (local)',
+        sectionLabel: 'Voice input',
       },
       ru: {
         dictate: 'Голосовой ввод',
@@ -141,7 +141,7 @@ window.__ModuleLoader__.load({
         checkBusy: 'Сервер доступен, но уже обслуживает другой поток.',
         checkUnreachable: 'Сервер недоступен: проверьте URL и что сервис запущен.',
         checkFailed: 'Проверка не удалась: {message}',
-        sectionLabel: 'Голосовой ввод (локальный)',
+        sectionLabel: 'Голосовой ввод',
       },
     }
 

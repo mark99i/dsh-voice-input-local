@@ -1,4 +1,4 @@
-# Voice input (local)
+# Voice input
 
 Streaming voice input for the DSH composer: a microphone button right before
 the **Send** action records speech, streams it to a local
@@ -56,8 +56,8 @@ final  → draft (replace)                                              "text": 
 ## Configuration
 
 The plugin has its own page in **Plugins → dsh-voice-input-local → row
-configuration**, and the same page is contributed as a **Settings → Voice input
-(local)** section, so the values stay reachable when the Plugins tab has not
+configuration**, and the same page is contributed as a **Settings → Voice input**
+section, so the values stay reachable when the Plugins tab has not
 been opened.
 
 The page has two independent parts:
@@ -163,7 +163,7 @@ headless Chromium with a fake microphone and a fake HTTP+WS recognizer):
 - the composer renders the 34 px circular microphone between the model selector
   and Send, and clicking it records (`data-state="recording"`), stops and puts
   the final transcript (`Привет, мир`) into the draft;
-- Settings lists the **Voice input (local)** section and the Plugins page opens
+- Settings lists the **Voice input** section and the Plugins page opens
   the row's configuration page; both render the same form, save the URL as
   volatile config, keep the token write-only in the credential store (present in
   `.credentials.yaml`, absent from the profile patch), and report the check

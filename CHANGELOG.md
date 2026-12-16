@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- The plugin's display title is now **Voice input** / **Голосовой ввод** — the
+  "local" qualifier is gone from the Plugins page, the Settings section and the
+  plugin market entry.
+
 ## 1.3.0
 
 - Tested with **DSH 0.2.2-rc.5** and **DSH 0.3.0-rc.2**; the plugin declares no
@@ -42,7 +48,7 @@
 ## 1.1.0
 
 - Settings page in two places: the plugin row in **Plugins** (`plugins.row.config`)
-  and a **Settings → Voice input (local)** section (`settings.section`), both
+  and a **Settings → Voice input** section (`settings.section`), both
   editing the same volatile `url` / `token` fields through the Host settings
   service (revision-fenced writes, `unset` for an emptied field).
 - **Check connection** button: the page asks the Host to probe the drafted
